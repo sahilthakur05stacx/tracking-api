@@ -5,6 +5,31 @@ import { getClientInfo, getDeviceType } from '../lib/geo';
 
 const router = Router();
 
+// Detect bot/proxy opens (Gmail, Yahoo, Outlook, etc.)
+function isBotOpen(userAgent: string | null): boolean {
+  if (!userAgent) return false;
+  const ua = userAgent.toLowerCase();
+  const botPatterns = [
+    'googleimageproxy',
+    'ggpht.com',
+    'yahoomailproxy',
+    'yahoo! slurp',
+    'bingpreview',
+    'outlook-ios',
+    'outlook-android',
+    'microsoft office',
+    'ms office',
+    'bot',
+    'crawler',
+    'spider',
+    'slurp',
+    'fetch',
+    'prerender',
+    'headless',
+  ];
+  return botPatterns.some(pattern => ua.includes(pattern));
+}
+
 // GET /t/o/:tracking_id.gif - Track email open
 router.get('/:tracking_id.gif', async (req: Request, res: Response) => {
   try {
@@ -60,10 +85,12 @@ router.get('/:tracking_id.gif', async (req: Request, res: Response) => {
         }
       }
 
-      // Increment open count
-      await supabase.rpc('increment_open_count', { p_tracking_id: tracking_id });
+      const isBot = isBotOpen(userAgent);
 
-      // Record open event
+      // Only increment open count for real human opens
+      if (!isBot) {
+        await supabase.rpc('increment_open_count', { p_tracking_id: tracking_id });
+      }
       await supabase.from('email_events').insert({
         organization_id: emailLog.organization_id,
         email_log_id: emailLog.id,
@@ -85,6 +112,7 @@ router.get('/:tracking_id.gif', async (req: Request, res: Response) => {
           user_agent: userAgent,
           ip_address: geo.ip_address,
           device_type: getDeviceType(userAgent),
+          is_bot: isBot,
         },
       });
     }
